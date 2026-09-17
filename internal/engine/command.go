@@ -84,7 +84,7 @@ func executeCommand(cmdStr string) (string, error) {
 		// Check if user has passwordless sudo
 		if exec.Command("sudo", "-n", "true").Run() == nil {
 			// User has passwordless sudo, use -n flag
-			cmdStr = "sudo -n " + cmdStr
+			cmdStr = "sudo -n " + commandWithoutSudoPrefix(cmdStr)
 		} else if sudoPassword, ok := passwordCache.get("sudo"); ok {
 			// Use cached sudo password if available
 			return sudoRunWithPassword(sudoPassword, cmdStr)
