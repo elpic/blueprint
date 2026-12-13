@@ -1,0 +1,80 @@
+# Findability
+#
+# Lives on main because GitHub only runs scheduled workflows from the default
+# branch. The action itself, the keyword list and the profile live on the
+# `pages` branch, which this job checks out.
+#
+# Regenerate a report locally: see findability/README.md on the pages branch.
+
+name: Findability
+
+on:
+  schedule:
+    # Mondays at 06:00 UTC. GitHub may delay scheduled runs.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Plan only, no DataForSEO calls"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: findability
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: Report
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: pages
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Run report
+        env:
+          DATAFORSEO_LOGIN: ${{ secrets.DATAFORSEO_LOGIN }}
+          DATAFORSEO_PASSWORD: ${{ secrets.DATAFORSEO_PASSWORD }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [ "$DRY_RUN" = "true" ]; then
+            python3 findability/report.py --dry-run
+          else
+            python3 findability/report.py
+          fi
+
+      - name: Upload report
+        if: github.event_name == 'schedule' || inputs.dry_run != true
+        uses: actions/upload-artifact@v4
+        with:
+          name: findability-report
+          path: |
+            findability/reports/
+            findability/latest.json
+            findability/brief.md
+
+      - name: Comment on the findability issue
+        if: github.event_name == 'schedule' || inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          number=$(gh issue list --label findability --state all --limit 1 --json number --jq '.[0].number // empty')
+          if [ -z "$number" ]; then
+            gh label create findability --color 0e8a16 --description "Scheduled findability reports" || true
+            gh issue create --title "Findability report" --label findability --body-file findability/issue.md
+          else
+            gh issue comment "$number" --body-file findability/issue.md
+          fi
